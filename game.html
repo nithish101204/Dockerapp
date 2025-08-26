@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>⚡ Cyber Runner — Advanced Canvas Game</title>
+  <style>
+    :root{
+      --bg:#0b0f14;--card:#0f172a;--muted:#94a3b8;--text:#e2e8f0;--cyan:#22d3ee;--violet:#7c3aed;--rose:#fb7185;--lime:#84cc16;--amber:#f59e0b;
+    }
+    html,body{height:100%}
+    body{margin:0;background:radial-gradient(1200px 800px at 20% -10%, rgba(124,58,237,.2), transparent 60%),radial-gradient(1200px 800px at 110% 110%, rgba(34,211,238,.18), transparent 60%),var(--bg);color:var(--text);font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial}
+    .wrap{display:grid;place-items:center;min-height:100%}
+    .hud{position:fixed;inset:12px 12px auto 12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+    .card{background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.03));border:1px solid rgba(148,163,184,.18);box-shadow:0 10px 25px rgba(0,0,0,.35),0 2px 6px rgba(0,0,0,.22);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-radius:14px;padding:8px 12px}
+    .tag{font-weight:800;letter-spacing:.3px}
+    .btn{cursor:pointer;border:1px solid rgba(148,163,184,.3);border-radius:12px;padding:8px 12px;font-weight:800;background:#0f172a;color:var(--text);transition:transform .08s ease, box-shadow .2s ease, border-color .2s ease}
+    .btn:hover{border-color:rgba(34,211,238,.6);box-shadow:0 0 0 4px rgba(34,211,238,.15)}
+    canvas{border:1px solid rgba(148,163,184,.18);border-radius:16px;box-shadow:0 10px 25px rgba(0,0,0,.35),0 2px 6px rgba(0,0,0,.2)}
+    .overlay{position:fixed;inset:0;display:grid;place-items:center;background:rgba(2,6,23,.6);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);}
+    .panel{max-width:680px;margin:auto;text-align:center}
+    h1{margin:.2rem 0 0;font-size:clamp(22px,4vw,32px)}
+    .muted{color:var(--muted)}
+    .kbd{padding:.1rem .4rem;border:1px solid rgba(148,163,184,.35);border-radius:6px;background:#111827}
+    .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+    .mobile-ctrls{position:fixed;inset:auto 0 10px 0;display:flex;justify-content:center;gap:12px}
+    .mobile-ctrls .btn{padding:12px 14px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <canvas id="game" width="900" height="600" aria-label="Cyber Runner Canvas"></canvas>
+    <div class="hud">
+      <span class="card tag" id="score">Score: 0</span>
+      <span class="card tag" id="level">Level: 1</span>
+      <span class="card tag" id="hp">HP: 100</span>
+      <span class="card tag" id="ammo">Ammo: ∞</span>
+      <button class="btn" id="pauseBtn" title="Pause (P)">Pause</button>
+      <button class="btn" id="restartBtn" title="Restart (R)">Restart</button>
+    </div>
+    <div id="intro" class="overlay">
+      <div class="panel card">
+        <h1>⚡ Cyber Runner</h1>
+        <p class="muted">Dodge, dash, and blast your way through neon space. Survive as long as you can and rake up points. Power‑ups, particles, parallax — all in one file.</p>
+        <p>Controls: <span class="kbd">WASD / ⬆⬇⬅➡</span> move · <span class="kbd">Space</span> dash · <span class="kbd">J</span> fire · <span class="kbd">P</span> pause · <span class="kbd">R</span> restart</p>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" id="startBtn">Start Game</button>
+        </div>
+        <p class="muted" style="margin-top:8px">Tip: collect <strong style="color:var(--cyan)">Cores</strong> for score, <strong style="color:var(--lime)">Shields</strong> for protection, <strong style="color:var(--amber)">Boost</strong> for speed.</p>
+      </div>
+    </div>
+    <div id="gameOver" class="overlay" style="display:none">
+      <div class="panel card">
+        <h1>💥 Game Over</h1>
+        <p class="muted">Final <strong id="finalScore">0</strong> · Best <strong id="bestScore">0</strong></p>
+        <div class="row"><button class="btn" id="againBtn">Play Again</button></div>
+      </div>
+    </div>
+    <div class="mobile-ctrls">
+      <button class="btn" id="leftBtn">◀</button>
+      <button class="btn" id="upBtn">▲</button>
+      <button class="btn" id="downBtn">▼</button>
+      <button class="btn" id="rightBtn">▶</button>
+      <button class="btn" id="dashBtn">Dash</button>
+      <button class="btn" id="fireBtn">Fire</button>
+    </div>
+  </div>
+
+  <script>
+  // ===== Utilities =====
+  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+  const rand=(min,max)=>Math.random()*(max-min)+min;
+  const randInt=(min,max)=>Math.floor(rand(min,max+1));
+  const lerp=(a,b,t)=>a+(b-a)*t;
+
+  // ===== Canvas setup with high-DPI scaling =====
+  const canvas=document.getElementById('game');
+  const ctx=canvas.getContext('2d');
+  function fitCanvas(){
+    const scale = Math.min(window.innerWidth*0.95/900, window.innerHeight*0.85/600, 1);
+    canvas.style.width = 900*scale+"px";
+    canvas.style.height = 600*scale+"px";
+  }
+  window.addEventListener('resize', fitCanvas); fitCanvas();
+
+  // ===== Game State =====
+  const HUD={score:document.getElementById('score'),level:document.getElementById('level'),hp:document.getElementById('hp'),ammo:document.getElementById('ammo')};
+  const UI={intro:document.getElementById('intro'),gameOver:document.getElementById('gameOver'),final:document.getElementById('finalScore'),best:document.getElementById('bestScore')};
+  const BTN={start:document.getElementById('startBtn'),pause:document.getElementById('pauseBtn'),restart:document.getElementById('restartBtn'),again:document.getElementById('againBtn')};
+  const MB={left:document.getElementById('leftBtn'),right:document.getElementById('rightBtn'),up:document.getElementById('upBtn'),down:document.getElementById('downBtn'),dash:document.getElementById('dashBtn'),fire:document.getElementById('fireBtn')};
+
+  const W=900,H=600;
+
+  const input={left:false,right:false,up:false,down:false,fire:false};
+  let lastTime=0, running=false, paused=false;
+
+  // Entities
+  class Player{
+    constructor(){
+      this.x=120; this.y=H/2; this.r=14; this.speed=260; this.hp=100; this.inv=0; this.dashCD=0; this.dashTime=0; this.multishot=0; this.shield=0;
+    }
+    update(dt){
+      const sp = this.speed*(this.dashTime>0?2.2:1);
+      if(input.left) this.x-=sp*dt; if(input.right) this.x+=sp*dt; if(input.up) this.y-=sp*dt; if(input.down) this.y+=sp*dt;
+      this.x=clamp(this.x,20,W-20); this.y=clamp(this.y,20,H-20);
+      this.inv=Math.max(0,this.inv-dt); this.dashCD=Math.max(0,this.dashCD-dt); this.dashTime=Math.max(0,this.dashTime-dt); this.multishot=Math.max(0,this.multishot-dt); this.shield=Math.max(0,this.shield-dt);
+    }
+    dash(){ if(this.dashCD<=0){this.dashTime=.25; this.dashCD=1.2; spawnBurst(this.x,this.y,16,'#22d3ee');} }
+    hit(d){ if(this.inv>0) return; if(this.shield>0){ this.shield-=d*0.6; spawnBurst(this.x,this.y,12,'#22d3ee'); return;} this.hp-=d; this.inv=.6; spawnBurst(this.x,this.y,18,'#fb7185'); if(this.hp<=0) endGame(); }
+    draw(){
+      // ship body
+      ctx.save();
+      ctx.translate(this.x,this.y);
+      ctx.rotate(Math.atan2(0,1));
+      ctx.globalAlpha = this.inv>0?0.7:1;
+      // glow
+      gradientGlow(0,0,26,'#7c3aed',.15);
+      // triangle ship
+      ctx.fillStyle='#7c3aed';
+      ctx.beginPath(); ctx.moveTo(18,0); ctx.lineTo(-12,-10); ctx.lineTo(-12,10); ctx.closePath(); ctx.fill();
+      // cockpit
+      ctx.fillStyle='#22d3ee'; ctx.beginPath(); ctx.arc(2,0,4,0,Math.PI*2); ctx.fill();
+      // shield
+      if(this.shield>0){ ctx.strokeStyle='rgba(34,211,238,.8)'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,this.r+6,0,Math.PI*2); ctx.stroke(); }
+      ctx.restore();
+    }
+  }
+
+  class Bullet{ constructor(x,y,vx,vy){this.x=x;this.y=y;this.vx=vx;this.vy=vy;this.t=0;this.dead=false;} update(dt){this.x+=this.vx*dt;this.y+=this.vy*dt;this.t+=dt;if(this.x>W+30||this.y<-30||this.y>H+30) this.dead=true;} draw(){ctx.fillStyle='#22d3ee'; ctx.fillRect(this.x-3,this.y-1.5,8,3);} }
+
+  class Enemy{ constructor(x,y,type=0){this.x=x;this.y=y;this.r= type?16:22; this.type=type; this.hp= type?20:30; this.dead=false; this.t=0;}
+    update(dt){ this.t+=dt; if(this.type===0){ this.x-=140*dt; this.y+=Math.sin(this.t*3)*60*dt; }
+                 else { const ang=Math.atan2(player.y-this.y, player.x-this.x); this.x+=Math.cos(ang)*120*dt; this.y+=Math.sin(ang)*120*dt; }
+                 if(this.x<-40||this.y<-40||this.y>H+40) this.dead=true; }
+    draw(){ if(this.type===0){ gradientGlow(this.x,this.y,34,'#fb7185',.2); ctx.fillStyle='#fb7185'; ctx.beginPath(); ctx.arc(this.x,this.y,this.r,0,Math.PI*2); ctx.fill(); }
+             else { gradientGlow(this.x,this.y,30,'#f59e0b',.18); ctx.fillStyle='#f59e0b'; ctx.beginPath(); ctx.moveTo(this.x+16,this.y); ctx.lineTo(this.x-12,this.y-12); ctx.lineTo(this.x-12,this.y+12); ctx.closePath(); ctx.fill(); } }
+  }
+
+  class Orb{ constructor(x,y,kind){this.x=x;this.y=y;this.r=8;this.kind=kind; this.t=0; this.dead=false;} update(dt){ this.t+=dt; this.x-=80*dt; // magnet
+      const dx=player.x-this.x, dy=player.y-this.y, dist=Math.hypot(dx,dy); if(dist<110){ const s=180/dist; this.x+=dx*s*dt; this.y+=dy*s*dt; }
+      if(this.x<-20) this.dead=true; }
+    draw(){ const color = this.kind==='core'?'#22d3ee': this.kind==='shield'?'#84cc16':'#f59e0b'; gradientGlow(this.x,this.y,18,color,.18); ctx.fillStyle=color; ctx.beginPath(); ctx.arc(this.x,this.y,this.r,0,Math.PI*2); ctx.fill(); }
+  }
+
+  class Particle{ constructor(x,y,color){this.x=x;this.y=y;this.vx=rand(-120,120);this.vy=rand(-120,120);this.life=rand(.35,.8);this.t=0;this.color=color;} update(dt){this.t+=dt; this.x+=this.vx*dt; this.y+=this.vy*dt; } draw(){const a=1-this.t/this.life; if(a<=0) return; ctx.globalAlpha=a; ctx.fillStyle=this.color; ctx.fillRect(this.x,this.y,2,2); ctx.globalAlpha=1; } }
+
+  function gradientGlow(x,y,r,color,alpha){ const g=ctx.createRadialGradient(x,y,0,x,y,r); g.addColorStop(0, color.replace(')',`, ${alpha??.22})`).replace('#','rgba(')); }
+  // Override gradientGlow to a working one (since hex to rgba quickly):
+  function H2RGB(hex){ hex=hex.replace('#',''); const n=parseInt(hex,16); return [(n>>16)&255,(n>>8)&255,n&255]; }
+  function gradientGlow(x,y,r,hex,a){ const [r8,g8,b8]=H2RGB(hex); const g=ctx.createRadialGradient(x,y,0,x,y,r); g.addColorStop(0,`rgba(${r8},${g8},${b8},${a})`); g.addColorStop(1,`rgba(${r8},${g8},${b8},0)`); ctx.fillStyle=g; ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill(); }
+
+  // Pools
+  const bullets=[], enemies=[], orbs=[], particles=[];
+  let spawnTimer=0, orbTimer=0, difficulty=1, score=0, level=1, best=Number(localStorage.getItem('cyberRunnerBest')||0);
+
+  const player=new Player();
+
+  // ===== Spawning =====
+  function spawnEnemy(){ const y=rand(40,H-40); const type=Math.random()<Math.min(.25+.02*level,.6)?1:0; enemies.push(new Enemy(W+30,y,type)); }
+  function spawnOrbs(x,y){ const roll=Math.random(); if(roll<.65){ orbs.push(new Orb(x,y,'core')); } else if(roll<.85){ orbs.push(new Orb(x,y,'boost')); } else { orbs.push(new Orb(x,y,'shield')); } }
+  function spawnBurst(x,y,count,color){ for(let i=0;i<count;i++) particles.push(new Particle(x,y,color)); }
+
+  // ===== Main Loop =====
+  function loop(t){ if(!running){ lastTime=t; requestAnimationFrame(loop); return; }
+    const dt = Math.min(0.033,(t-lastTime)/1000); lastTime=t; if(paused){ requestAnimationFrame(loop); return; }
+    update(dt); draw(); requestAnimationFrame(loop);
+  }
+
+  function update(dt){
+    // difficulty scaling
+    difficulty += dt*0.015; level = 1 + Math.floor(difficulty*4);
+
+    // spawn enemies
+    spawnTimer -= dt; if(spawnTimer<=0){ spawnEnemy(); spawnTimer = Math.max(0.25, 1.2 - difficulty*0.1); }
+
+    // auto fire
+    fireTimer-=dt; if(input.fire && fireTimer<=0){ shoot(); fireTimer = player.multishot>0?0.09:0.14; }
+
+    // update entities
+    player.update(dt);
+    bullets.forEach(b=>b.update(dt));
+    enemies.forEach(e=>e.update(dt));
+    orbs.forEach(o=>o.update(dt));
+    particles.forEach(p=>p.update(dt));
+
+    // collisions bullets -> enemies
+    for(const e of enemies){ for(const b of bullets){ if(b.dead||e.dead) continue; if(Math.hypot(e.x-b.x,e.y-b.y) < (e.r+6)){ b.dead=true; e.hp-= player.multishot>0?14:10; spawnBurst(b.x,b.y,6,'#22d3ee'); if(e.hp<=0){ e.dead=true; score+=25+level*5; HUD.score.textContent=`Score: ${score}`; spawnBurst(e.x,e.y,22, e.type? '#f59e0b':'#fb7185'); spawnOrbs(e.x,e.y); } } } }
+
+    // collisions player -> enemies
+    for(const e of enemies){ if(e.dead) continue; if(Math.hypot(e.x-player.x, e.y-player.y) < (e.r+player.r)) { e.dead=true; player.hit(28); score=Math.max(0, score-10); HUD.score.textContent=`Score: ${score}`; spawnBurst(e.x,e.y,18,'#fb7185'); } }
+
+    // collect orbs
+    for(const o of orbs){ if(o.dead) continue; if(Math.hypot(o.x-player.x,o.y-player.y) < (o.r+player.r+4)){ o.dead=true; if(o.kind==='core'){ score+=10; }
+      else if(o.kind==='boost'){ player.multishot=3.5; showToast('Multi‑Shot!'); }
+      else if(o.kind==='shield'){ player.shield=5; showToast('Shielded!'); }
+      HUD.score.textContent=`Score: ${score}`; }
+    }
+
+    // cleanup
+    purge(bullets); purge(enemies); purge(orbs); purge(particles, p=>p.t>=p.life);
+
+    // HUD
+    HUD.level.textContent=`Level: ${level}`; HUD.hp.textContent=`HP: ${Math.max(0,Math.floor(player.hp))}`;
+  }
+
+  function draw(){
+    // background parallax
+    ctx.clearRect(0,0,W,H);
+    drawStarfield();
+
+    // entities
+    orbs.forEach(o=>o.draw());
+    enemies.forEach(e=>e.draw());
+    bullets.forEach(b=>b.draw());
+    player.draw();
+    particles.forEach(p=>p.draw());
+  }
+
+  function purge(arr,cond){ for(let i=arr.length-1;i>=0;i--){ const it=arr[i]; const dead = cond? cond(it) : it.dead; if(dead) arr.splice(i,1); } }
+
+  // shooting
+  let fireTimer=0;
+  function shoot(){ const spread = player.multishot>0? 0.18 : 0; const vx=420, vy=0; bullets.push(new Bullet(player.x+18, player.y, vx, vy)); if(player.multishot>0){ bullets.push(new Bullet(player.x+16, player.y-6, vx, -vx*spread)); bullets.push(new Bullet(player.x+16, player.y+6, vx, vx*spread)); }
+    spawnBurst(player.x+10,player.y,6,'#22d3ee'); }
+
+  // starfield
+  const stars = Array.from({length:180},()=>({x:rand(0,W),y:rand(0,H),z:rand(0.2,1.2)}));
+  function drawStarfield(){ ctx.save(); for(const s of stars){ s.x -= 40*s.z*(paused?0:1)/60; if(s.x<0){ s.x=W; s.y=rand(0,H); s.z=rand(0.2,1.2);} ctx.globalAlpha = 0.5*s.z; ctx.fillStyle = s.z>0.9? '#22d3ee' : (s.z<0.4? '#7c3aed' : '#94a3b8'); ctx.fillRect(s.x,s.y,2+s.z*1.5,2+s.z*1.5); } ctx.restore(); }
+
+  // ===== Input =====
+  window.addEventListener('keydown',e=>{ if(e.repeat) return; if(e.key==='ArrowLeft'||e.key==='a') input.left=true; if(e.key==='ArrowRight'||e.key==='d') input.right=true; if(e.key==='ArrowUp'||e.key==='w') input.up=true; if(e.key==='ArrowDown'||e.key==='s') input.down=true; if(e.key==='j') input.fire=true; if(e.key===' '){ player.dash(); }
+    if(e.key==='p') togglePause(); if(e.key==='r') restart();});
+  window.addEventListener('keyup',e=>{ if(e.key==='ArrowLeft'||e.key==='a') input.left=false; if(e.key==='ArrowRight'||e.key==='d') input.right=false; if(e.key==='ArrowUp'||e.key==='w') input.up=false; if(e.key==='ArrowDown'||e.key==='s') input.down=false; if(e.key==='j') input.fire=false; });
+
+  // Mobile
+  MB.left.onmousedown=MB.left.ontouchstart=()=>input.left=true; MB.left.onmouseup=MB.left.ontouchend=()=>input.left=false;
+  MB.right.onmousedown=MB.right.ontouchstart=()=>input.right=true; MB.right.onmouseup=MB.right.ontouchend=()=>input.right=false;
+  MB.up.onmousedown=MB.up.ontouchstart=()=>input.up=true; MB.up.onmouseup=MB.up.ontouchend=()=>input.up=false;
+  MB.down.onmousedown=MB.down.ontouchstart=()=>input.down=true; MB.down.onmouseup=MB.down.ontouchend=()=>input.down=false;
+  MB.dash.onclick=()=>player.dash(); MB.fire.onmousedown=MB.fire.ontouchstart=()=>input.fire=true; MB.fire.onmouseup=MB.fire.ontouchend=()=>input.fire=false;
+
+  BTN.pause.onclick=()=>togglePause(); BTN.restart.onclick=()=>restart(); BTN.start.onclick=()=>start(); BTN.again.onclick=()=>{ UI.gameOver.style.display='none'; start(); };
+
+  function togglePause(){ if(!running) return; paused=!paused; BTN.pause.textContent=paused?'Resume':'Pause'; showToast(paused?'Paused':'Resumed'); }
+  function start(){ UI.intro.style.display='none'; UI.gameOver.style.display='none'; restart(); running=true; requestAnimationFrame(loop); }
+  function restart(){ paused=false; BTN.pause.textContent='Pause'; bullets.length=0; enemies.length=0; orbs.length=0; particles.length=0; score=0; HUD.score.textContent='Score: 0'; difficulty=1; level=1; player.x=120; player.y=H/2; player.hp=100; player.inv=0; player.dashCD=0; player.dashTime=0; player.multishot=0; player.shield=0; spawnTimer=0.2; fireTimer=0; }
+  function endGame(){ running=false; paused=false; UI.gameOver.style.display='grid'; UI.final.textContent=score; best=Math.max(best,score); localStorage.setItem('cyberRunnerBest',best); UI.best.textContent=best; }
+
+  // Toast
+  let toastT=0, toastText='', toastAlpha=0;
+  function showToast(msg){ toastText=msg; toastT=1.5; toastAlpha=1; }
+  function drawToast(){ if(toastT<=0) return; toastT-=1/60; toastAlpha=lerp(toastAlpha,0,.05); ctx.save(); ctx.globalAlpha=toastAlpha; ctx.fillStyle='rgba(15,23,42,.75)'; const w=200; const x=W-20-w, y=20; ctx.fillRect(x,y,w,36); ctx.fillStyle='#e2e8f0'; ctx.font='700 14px system-ui, -apple-system, Segoe UI'; ctx.fillText(toastText,x+12,y+22); ctx.restore(); }
+
+  // Extend draw to include toast each frame
+  const _draw = draw; draw = function(){ _draw(); drawToast(); };
+
+  // kick off idle loop so the canvas draws starfield under intro
+  requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
